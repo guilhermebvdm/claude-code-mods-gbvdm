@@ -497,6 +497,28 @@ async function checkPorts($: EngineInterface): Promise<void> {
   if (now.some((one, i) => one.isOpen !== ports[i]?.isOpen)) await commit($, b => ({ ...b, ports: checked(b.ports ?? [], listening) }))
 }
 
+// The model writes **bold** in the steps, decisions, points and terms: a line of one row shows the text without
+// the asterisks, and a text of several rows draws each such part in bold
+const BOLD = /\*\*([^*\n]+?)\*\*/g
+
+function plain(text: string): string {
+  return text.replace(BOLD, '$1')
+}
+
+// The parts of a text in order: plain text, and the bold parts with `isBold`
+function parts(text: string): { text: string; isBold: boolean }[] {
+  const found: { text: string; isBold: boolean }[] = []
+  let at = 0
+  for (const m of text.matchAll(BOLD)) {
+    if (m.index > at) found.push({ text: text.slice(at, m.index), isBold: false })
+    found.push({ text: m[1] ?? '', isBold: true })
+    at = m.index + m[0].length
+  }
+  if (at < text.length) found.push({ text: text.slice(at), isBold: false })
+
+  return found
+}
+
 // The address without its scheme, as the panel shows it: localhost:3000
 function hostPort(one: Port): string {
   return one.url.replace(/^https?:\/\//, '')
@@ -980,7 +1002,7 @@ export const register: Register = (on, options) => {
     await $.tool.register({
       name: 'atualizar',
       description:
-        t('Atualiza o painel da sessão que o usuário acompanha. Chame sempre que apresentar próximos passos, alterar o plano, concluir um passo, ou quando surgir sigla, termo, conceito ou decisão que o usuário precisa lembrar. Cada campo é opcional; envie só o que mudou.'),
+        t('Atualiza o painel da sessão que o usuário acompanha. Chame sempre que apresentar próximos passos, alterar o plano, concluir um passo, ou quando surgir sigla, termo, conceito ou decisão que o usuário precisa lembrar. Cada campo é opcional; envie só o que mudou. Para negrito, use **texto**: o painel mostra em negrito o que estiver entre dois pares de asteriscos e não interpreta outra marcação de Markdown.'),
       inputSchema: {
         type: 'object',
         properties: {
@@ -1518,7 +1540,7 @@ export const register: Register = (on, options) => {
               {t('● Passo {n} de {m}', { n: at + 1, m: b.steps.length })}
             </Text>
           )}
-          {at >= 0 && <Text wrap="truncate-end">{b.steps[at]?.title ?? ''}</Text>}
+          {at >= 0 && <Text wrap="truncate-end">{plain(b.steps[at]?.title ?? '')}</Text>}
           {b.queue.length > 0 && (
             <Text dimColor>
               {at >= 0 ? '· ' : ''}
@@ -1876,12 +1898,12 @@ export const register: Register = (on, options) => {
 
     // What each closed section says in one line beside its title
     const summaries: Record<string, string> = {
-      decisoes: decisions.length === 0 ? t('nenhuma pendente') : (decisions[0] ?? ''),
+      decisoes: decisions.length === 0 ? t('nenhuma pendente') : plain(decisions[0] ?? ''),
       passos:
         b.steps.length === 0
           ? t('nenhum registrado')
           : t('{a} de {b}', { a: done.length, b: b.steps.length }) +
-            (upcoming[0] === undefined ? '' : t(' · a seguir: ') + upcoming[0].title),
+            (upcoming[0] === undefined ? '' : t(' · a seguir: ') + plain(upcoming[0].title)),
       prompts:
         b.queue.length === 0
           ? t('nenhum anotado')
@@ -1910,6 +1932,9 @@ export const register: Register = (on, options) => {
           : b.turnEndedAt !== undefined
             ? { text: t('Aguardando você ') + ago(clockNow - b.turnEndedAt), color: ACCENT }
             : { text: t('Nenhuma resposta nesta sessão desde que o painel foi ligado'), color: undefined }
+
+    // A text of the model with its **bold** parts drawn in bold, as children of a Text
+    const rich = (text: string) => parts(text).map(part => (part.isBold ? <Text bold>{part.text}</Text> : part.text))
 
     // A local address: a link the surface opens in the browser where it draws links, else its text. The desktop
     // app makes a link only of https: and of http://localhost; any other address it would draw as plain text.
@@ -1995,7 +2020,7 @@ export const register: Register = (on, options) => {
               </Text>
               {row.step !== '' && (
                 <Text dimColor wrap="truncate-end">
-                  {row.step}
+                  {plain(row.step)}
                 </Text>
               )}
               {row.ports.some(one => one.isOpen !== false) && (
@@ -2083,7 +2108,7 @@ export const register: Register = (on, options) => {
               {t('Passo {n} de {m}', { n: nowStep.number, m: b.steps.length })}
             </Text>
           )}
-          {nowStep !== undefined && <Text bold>{nowStep.title}</Text>}
+          {nowStep !== undefined && <Text bold>{rich(nowStep.title)}</Text>}
           {b.steps.length > 0 && (
             <Box flexDirection="column" marginTop={breath}>
               {meter(
@@ -2125,7 +2150,7 @@ export const register: Register = (on, options) => {
                   <Text color={ACCENT} bold>
                     ?
                   </Text>
-                  <Text>{decision}</Text>
+                  <Text>{rich(decision)}</Text>
                 </Box>
                 <Box flexShrink={0}>
                   <Button
@@ -2165,7 +2190,7 @@ export const register: Register = (on, options) => {
               <Box flexDirection="row" columnGap={1}>
                 <Text color={DONE}>✓</Text>
                 <Text dimColor>
-                  {step.number}. {step.title}
+                  {step.number}. {rich(step.title)}
                 </Text>
               </Box>
             ))}
@@ -2175,7 +2200,7 @@ export const register: Register = (on, options) => {
                   ●
                 </Text>
                 <Text bold>
-                  {step.number}. {step.title}
+                  {step.number}. {rich(step.title)}
                 </Text>
                 <Box flexShrink={0}>
                   <Text color={ACCENT} inverse bold>
@@ -2188,7 +2213,7 @@ export const register: Register = (on, options) => {
               <Box flexDirection="row" columnGap={1}>
                 <Text dimColor>○</Text>
                 <Text>
-                  {step.number}. {step.title}
+                  {step.number}. {rich(step.title)}
                 </Text>
               </Box>
             ))}
@@ -2612,7 +2637,7 @@ export const register: Register = (on, options) => {
             {b.points.map(point => (
               <Box flexDirection="row" columnGap={1}>
                 <Text color={ACCENT}>◆</Text>
-                <Text>{point}</Text>
+                <Text>{rich(point)}</Text>
               </Box>
             ))}
             <Box marginTop={1}>
@@ -2626,9 +2651,9 @@ export const register: Register = (on, options) => {
             {b.terms.map(one => (
               <Box flexDirection="column">
                 <Text color={ACCENT} bold>
-                  {one.term}
+                  {plain(one.term)}
                 </Text>
-                <Text dimColor>{one.meaning}</Text>
+                <Text dimColor>{rich(one.meaning)}</Text>
               </Box>
             ))}
           </Box>,

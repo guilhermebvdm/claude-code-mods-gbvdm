@@ -158,8 +158,8 @@ const EN: Record<string, string> = {
   'Anota um prompt em Próximos prompts, no painel da sessão, para enviar depois':
     'Queues a prompt in Next prompts, in the session panel, to send later',
   '[texto do prompt]': '[text of the prompt]',
-  'Atualiza o painel da sessão que o usuário acompanha. Chame sempre que apresentar próximos passos, alterar o plano, concluir um passo, ou quando surgir sigla, termo, conceito ou decisão que o usuário precisa lembrar. Cada campo é opcional; envie só o que mudou.':
-    'Updates the session panel the user follows. Call it whenever you present next steps, change the plan, complete a step, or when an acronym, term, concept or decision comes up that the user needs to remember. Every field is optional; send only what changed.',
+  'Atualiza o painel da sessão que o usuário acompanha. Chame sempre que apresentar próximos passos, alterar o plano, concluir um passo, ou quando surgir sigla, termo, conceito ou decisão que o usuário precisa lembrar. Cada campo é opcional; envie só o que mudou. Para negrito, use **texto**: o painel mostra em negrito o que estiver entre dois pares de asteriscos e não interpreta outra marcação de Markdown.':
+    'Updates the session panel the user follows. Call it whenever you present next steps, change the plan, complete a step, or when an acronym, term, concept or decision comes up that the user needs to remember. Every field is optional; send only what changed. For bold, write **text**: the panel shows in bold what is between two pairs of asterisks and reads no other Markdown.',
   'Lista completa e ordenada dos passos da sessão. Substitui a lista do painel. Um único passo com status "current".':
     'The complete, ordered list of the steps of the session. It replaces the list of the panel. A single step with status "current".',
   'O passo em uma frase curta': 'The step in one short sentence',

@@ -2064,3 +2064,39 @@ test('ports: the list of sessions names the open ports of each session, checked 
   expect(await pane.find({ type: 'Link', text: 'localhost:3000' })).toBeDefined()
   expect(await pane.find({ type: 'Link', text: 'localhost:6006' })).toBe(undefined)
 })
+
+// Done on 23/10/2026: the model writes **bold** in what it sends to the panel, and the panel showed the asterisks
+test('the parts the model writes between two pairs of asterisks are drawn in bold, and the asterisks are not shown', async ($, on) => {
+  world(on)
+  const answer = await $.tool.call({
+    tool: TOOL,
+    tool_use_id: 'call-1',
+    steps: [
+      { title: 'Abrir a tela de **Usuários**', status: 'done' },
+      { title: 'Trabalhar na tela de **Usuários** dos dois **Workspaces**', status: 'current' },
+      { title: 'Revisar o **Lab**', status: 'next' },
+    ],
+    points: ['A branch **Main** local também foi atualizada'],
+    terms: [{ term: '**Lab**', meaning: 'Servidor dos mockups, na porta **4173**' }],
+    decisions: ['Publicar a **versão nova**?'],
+  } as never)
+  expect(answer.result).toContain('Painel atualizado')
+  // The description the model reads says how to write bold
+  const pane = await mounted($, { ...PANE, surface: 'desktop' } as never)
+  const bold = async (text: string) =>
+    ((await pane.find({ type: 'Text', text: new RegExp('^' + text + '$') })) as { props: { bold?: boolean } } | undefined)?.props.bold
+
+  for (const word of ['Usuários', 'Workspaces', 'Lab', 'Main', '4173', 'versão nova']) {
+    expect([word, await bold(word)]).toEqual([word, true])
+  }
+  expect(await pane.find({ type: 'Text', text: /\*\*/ })).toBe(undefined)
+  // A line of one row shows the text without the asterisks: the band, the summary of a closed section
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' } as never)
+  expect(await band.find({ type: 'Text', text: 'Trabalhar na tela de Usuários dos dois Workspaces' })).toBeDefined()
+})
+
+test('the description of the panel tool tells the model to write bold between two pairs of asterisks', async ($, on) => {
+  const env = world(on)
+  await $.session.start(QUIET as never)
+  expect(env.described.at(-1)).toContain('Para negrito, use **texto**')
+})
