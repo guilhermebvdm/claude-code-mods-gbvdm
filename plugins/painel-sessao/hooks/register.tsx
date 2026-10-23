@@ -502,6 +502,21 @@ function hostPort(one: Port): string {
   return one.url.replace(/^https?:\/\//, '')
 }
 
+// True where the app's field can hold several lines: Claude Code 2.1.301 and later. Read at each start of the
+// module; true until then, as in the Claude Code this version of the mod is written for.
+let hasRows = true
+
+async function rowsDrawn($: EngineInterface): Promise<boolean> {
+  try {
+    const { base, version } = await $.session.version()
+    const [major = 0, minor = 0, patch = 0] = (base ?? version).split(/[.-]/).map(Number)
+
+    return major * 1e6 + minor * 1e3 + patch >= 2_001_301
+  } catch {
+    return true
+  }
+}
+
 // What the model last read about the panel: the same state is not sent again with every prompt. Emptied
 // when the conversation is cleared, resumed or compacted, so the state goes again.
 let lastContext = ''
@@ -1032,6 +1047,7 @@ export const register: Register = (on, options) => {
         t('Preenche o painel da sessão a partir da conversa: mensagens enviadas, contexto, passos, termos e pontos'),
     })
     await restore($)
+    hasRows = await rowsDrawn($)
     // The list of sessions names this one by the folder it runs in, until the app gives its title
     const folder = (await $.session.cwd()).replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? ''
     await commit($, now => ({ ...now, name: now.name ?? (folder === '' ? undefined : folder), ended: false }))
@@ -1544,14 +1560,14 @@ export const register: Register = (on, options) => {
     const { Box, Text, Button } = table
     const Input = 'Input' in table ? table.Input : null
     const Link = 'Link' in table ? table.Link : null
-    // The text box of several lines, which receives each key, is where the prompts and the notes are written
-    // wherever the surface draws one: the terminal, and the desktop app since the user tried it there on
-    // 23/10/2026 ("Testar caixa larga" worked). The app's own field of one line is kept for a surface with no
-    // box (VS Code) and for a session where the box failed.
+    // The text box of several lines that the mod draws key by key (textarea.tsx) is where the terminal writes
+    // the prompts and the notes. The desktop app and VS Code write them in the app's own field, of several
+    // lines where Claude Code draws one (2.1.301 and later): the user chose it over the mod's box on
+    // 23/10/2026. The terminal's field of one line is kept for a session where the box failed.
     const b = await read($, board)
     paneSurface = e.surface
     const hasBoxFailed = b.boxFailed === true
-    const hasBox = e.surface === 'terminal' || e.surface === 'desktop'
+    const hasBox = e.surface === 'terminal'
     const Client = hasBox && !hasBoxFailed && 'Client' in table ? table.Client : null
     // The desktop app keeps what the user types in a field across drawings by itself, as long as the mod
     // draws no value for it or the same one; elsewhere the mod draws what was typed, as before
@@ -2277,12 +2293,15 @@ export const register: Register = (on, options) => {
                   <Input
                     key="novo-prompt"
                     // The engine drops any width given to an Input (checked on 02/10/2026), so the field is as
-                    // wide as the surface draws it. The long placeholder tests whether the desktop app sizes
-                    // the field by its placeholder.
+                    // wide as the surface draws it. With several rows a line is broken as in the prompt box;
+                    // a Claude Code older than 2.1.301 draws one row, and "Nova linha" keeps each line.
+                    {...(hasRows ? { rows: 5 } : {})}
                     placeholder={
-                      draft.length === 0
-                        ? t('Escreva um prompt para enviar depois e tecle Enter para anotar. Para várias linhas, use Nova linha.')
-                        : t('Escreva a próxima linha e tecle Enter para anotar, ou use Nova linha para continuar o prompt.')
+                      hasRows
+                        ? t('Escreva um prompt para enviar depois. Enter anota; uma nova linha se quebra como na caixa de prompt.')
+                        : draft.length === 0
+                          ? t('Escreva um prompt para enviar depois e tecle Enter para anotar. Para várias linhas, use Nova linha.')
+                          : t('Escreva a próxima linha e tecle Enter para anotar, ou use Nova linha para continuar o prompt.')
                     }
                     value={fieldValue('novo-prompt', typing)}
                     submitLabel={t('Anotar')}
@@ -2294,12 +2313,14 @@ export const register: Register = (on, options) => {
                     onSubmit={value => void note(value)}
                   />
                 </Box>
-                <Box flexDirection="row" columnGap={1} rowGap={breath} flexWrap="wrap"marginTop={breath}>
-                  <Button key="nova-linha" label={t('↵ Nova linha')} onPress={() => void breakLine()} />
-                  {draft.length > 0 && (
-                    <Button key="limpar-rascunho" label={t('✕ Limpar linhas')} dimColor onPress={() => void clearDraft()} />
-                  )}
-                </Box>
+                {(!hasRows || draft.length > 0) && (
+                  <Box flexDirection="row" columnGap={1} rowGap={breath} flexWrap="wrap" marginTop={breath}>
+                    {!hasRows && <Button key="nova-linha" label={t('↵ Nova linha')} onPress={() => void breakLine()} />}
+                    {draft.length > 0 && (
+                      <Button key="limpar-rascunho" label={t('✕ Limpar linhas')} dimColor onPress={() => void clearDraft()} />
+                    )}
+                  </Box>
+                )}
               </Box>
             )}
             {b.queue.length === 0 && (
@@ -2507,10 +2528,13 @@ export const register: Register = (on, options) => {
               <Box flexDirection="column" alignItems="stretch" width="100%" marginTop={notes.length === 0 ? 0 : breath}>
                 <Input
                   key="nova-anotacao"
+                  {...(hasRows ? { rows: 3 } : {})}
                   placeholder={
-                    v.editingNote === undefined
-                      ? t('Escreva uma anotação e tecle Enter. Cada Enter começa uma linha.')
-                      : t('Altere a linha {n} e tecle Enter.', { n: v.editingNote + 1 })
+                    v.editingNote !== undefined
+                      ? t('Altere a linha {n} e tecle Enter.', { n: v.editingNote + 1 })
+                      : hasRows
+                        ? t('Escreva uma anotação e tecle Enter. Cada linha do texto vira uma linha das anotações.')
+                        : t('Escreva uma anotação e tecle Enter. Cada Enter começa uma linha.')
                   }
                   value={fieldValue('nova-anotacao', noteTyping)}
                   submitLabel={v.editingNote === undefined ? t('Escrever') : t('Salvar')}

@@ -325,6 +325,11 @@ const EN: Record<string, string> = {
   'Excluir todas as anotações?': 'Delete all notes?',
   Excluir: 'Delete',
   Manter: 'Keep',
+  // The app's field of several lines (Claude Code 2.1.301 and later)
+  'Escreva um prompt para enviar depois. Enter anota; uma nova linha se quebra como na caixa de prompt.':
+    'Write a prompt to send later. Enter notes it; a new line is broken as in the prompt box.',
+  'Escreva uma anotação e tecle Enter. Cada linha do texto vira uma linha das anotações.':
+    'Write a note and press Enter. Each line of the text becomes a line of the notes.',
   // The local addresses of the session
   Portas: 'Ports',
   'no ar': 'open',

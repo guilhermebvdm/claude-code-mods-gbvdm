@@ -4,7 +4,7 @@ What changed in each version of `painel-sessao`. People who installed the plugin
 
 ## Unreleased
 
-- The desktop app writes the next prompts and the notes in the wide box of several lines (Enter notes or writes, Ctrl+Shift+Enter breaks the line). The button "Testar caixa larga de várias linhas" is gone. The field of one line comes back only in a session where the box failed. A line of the notes is changed in the box: ✎ puts it there and Enter replaces it.
+- The desktop app and VS Code write the next prompts and the notes in the app's own field of several lines (Claude Code 2.1.301 or later; older versions keep the field of one row with "Nova linha"). The terminal writes them in the wide box of several lines (Enter notes or writes, Ctrl+Shift+Enter breaks the line). The button "Testar caixa larga de várias linhas" is gone. A line of the notes is changed in the field: ✎ puts it there and Enter replaces it.
 - In the "Notas" section, your own notes come first, then the important points, then the terms.
 - Ports of the session: the local addresses (such as `localhost:3000`) that the session's commands, background tasks and browser tools name are shown at the top of the panel, in the band above the prompt and under each session in the "Sessões" tab, so each browser can be matched to its session. Once a minute the panel checks which of them are listening and marks each one open or closed.
 

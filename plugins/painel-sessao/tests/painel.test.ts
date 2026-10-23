@@ -56,6 +56,10 @@ const NOTE_BOX = 'area-nota'
 // The kit has no way to raise the `ui.fault` the app sends, so the test starts from the board that hook saves.
 // A session started with no person at it: the board saved is loaded, and the pane does not open by itself
 const QUIET = { cwd: '/work', surface: 'desktop', isInteractive: false } as const
+// A Claude Code older than 2.1.301, whose field holds one row: the panel keeps "Nova linha" for it
+function oldEngine(on: On): void {
+  on('session.version', () => ({ value: { version: '2.1.289', base: '2.1.289' } }) as never)
+}
 const BOX_FAILED = {
   'board:test-session': { asks: [], steps: [], terms: [], points: [], queue: [], savedAt: START, boxFailed: true },
 }
@@ -308,13 +312,14 @@ test('a prompt typed in the panel is queued, and "Enviar" submits it as the user
   expect(await pane.find({ key: 'enviar-1' })).toBe(undefined)
 })
 
-test('desktop, once the box failed: "Nova linha" keeps the typed line, and Enter notes every line as one prompt', async ($, on) => {
-  const { sent } = world(on, BOX_FAILED)
+test('desktop, Claude Code older than 2.1.301: "Nova linha" keeps the typed line, and Enter notes every line as one prompt', async ($, on) => {
+  const { sent } = world(on)
+  oldEngine(on)
   await $.session.start(QUIET as never)
   const pane = (await mounted($, { ...PANE, surface: 'desktop' } as never)) as unknown as Field
 
-  // The box of several lines failed in this session: the field of the app is the one drawn
-  expect(await pane.find({ key: AREA })).toBe(undefined)
+  // The app's field holds one row there: no rows are asked of it, and "Nova linha" keeps each line
+  expect((await pane.find({ key: 'novo-prompt' }))?.props.rows).toBe(undefined)
   expect(await pane.find({ key: 'limpar-rascunho' })).toBe(undefined)
 
   await pane.input({ key: 'novo-prompt', text: 'Rode os testes', kind: 'change' })
@@ -329,8 +334,9 @@ test('desktop, once the box failed: "Nova linha" keeps the typed line, and Enter
   expect(sent.map(one => one.text)).toEqual(['Rode os testes\nde novo'])
 })
 
-test('desktop, once the box failed: "Anotar" notes what is typed, "Limpar" drops the kept lines, and an empty field notes nothing', async ($, on) => {
-  const { sent } = world(on, BOX_FAILED)
+test('desktop, Claude Code older than 2.1.301: "Anotar" notes what is typed, "Limpar" drops the kept lines, and an empty field notes nothing', async ($, on) => {
+  const { sent } = world(on)
+  oldEngine(on)
   await $.session.start(QUIET as never)
   const pane = (await mounted($, { ...PANE, surface: 'desktop' } as never)) as unknown as Field
 
@@ -963,9 +969,9 @@ test('the list of messages names each day once it goes beyond today, and names n
   expect(await pane.find({ type: 'Button', text: '00:10 ↗' })).toBeDefined()
 })
 
-test('notes: the box writes each line of its text, a line is changed in the box, deleted, and all are cleared after a confirmation', async ($, on) => {
+test('terminal notes: the box writes each line of its text, a line is changed in the box, deleted, and all are cleared after a confirmation', async ($, on) => {
   const env = world(on)
-  const pane = (await mounted($, { ...PANE, surface: 'desktop' } as never)) as unknown as Field & Area
+  const pane = (await mounted($, { ...PANE, surface: 'terminal' } as never)) as unknown as Field & Area
   const lines = async () => {
     const found: string[] = []
     for (const text of ['comprar pão', 'ligar para o cliente', 'ligar para o cliente hoje', 'revisar o contrato']) {
@@ -975,7 +981,7 @@ test('notes: the box writes each line of its text, a line is changed in the box,
   }
 
   expect(await pane.find({ type: 'Text', text: 'Nenhuma anotação nesta sessão.' })).toBeDefined()
-  // The desktop app draws the box of several lines, not its own field of one line
+  // The terminal draws the box of several lines, not a field
   expect(await pane.find({ key: 'nova-anotacao' })).toBe(undefined)
   await pane.pointer({ type: 'down', x: 1, y: 1, button: 'left', in: NOTE_BOX })
   await write(pane, 'comprar pão', NOTE_BOX)
@@ -1082,9 +1088,8 @@ test('a failure while the panel is filled from the conversation is told to the u
   expect(String(told.text)).toContain('O painel não foi recarregado: ')
 })
 
-test('notes, once the box failed: deleting a line while another is being changed empties the field, and blanks write nothing', async ($, on) => {
-  world(on, BOX_FAILED)
-  await $.session.start(QUIET as never)
+test('desktop notes: deleting a line while another is being changed empties the field, and blanks write nothing', async ($, on) => {
+  world(on)
   const pane = (await mounted($, { ...PANE, surface: 'desktop' } as never)) as unknown as Field
   await pane.input({ key: 'nova-anotacao', text: 'primeira' })
   await pane.input({ key: 'nova-anotacao', text: 'segunda' })
@@ -1325,9 +1330,8 @@ test('a surface other than the desktop app draws what was typed, and a key typed
   expect((await pane.find({ key: 'novo-prompt' }))?.props.value).toBe('manter')
 })
 
-test('desktop, once the box failed: a field the mod filled is drawn with no value once the user types in it, and empty after Enter', async ($, on) => {
-  world(on, BOX_FAILED)
-  await $.session.start(QUIET as never)
+test('desktop: a field the mod filled is drawn with no value once the user types in it, and empty after Enter', async ($, on) => {
+  world(on)
   await $.command.run({ command: 'nota', args: 'ligar para a empresa' } as never)
   const pane = (await mounted($, { ...PANE, surface: 'desktop' } as never)) as unknown as Field
   const value = async () => (await pane.find({ key: 'nova-anotacao' }))?.props.value
@@ -1384,7 +1388,7 @@ test('notes: the line being changed moves up and down, and stays the one being c
   await pane.press({ key: 'nota-descer' })
   await pane.press({ key: 'nota-descer' })
   expect(await pane.find({ key: 'nota-descer' })).toBe(undefined)
-  expect(((await pane.find({ key: NOTE_BOX }))?.props.props as { text: string }).text).toBe('um')
+  expect((await pane.find({ key: 'nova-anotacao' }))?.props.value).toBe('um')
   await pane.press({ key: 'notas-copiar' })
   expect(env.copied.at(-1)).toBe('dois\ntrês\num')
 
@@ -1607,27 +1611,37 @@ test('desktop: buttons that wrap onto a second row keep room between the rows', 
   expect(wrapping.every(row => row.props.rowGap === 0.5)).toBe(true)
 })
 
-test('desktop: the prompts and the notes are written in boxes of several lines, with no field of one line and no trial button', async ($, on) => {
-  world(on)
-  const pane = (await mounted($, { ...PANE, surface: 'desktop' } as never)) as unknown as Field
+test('desktop and VS Code: the prompts and the notes are written in the fields of several lines of the app; the terminal, in the boxes', async ($, on) => {
+  const { sent } = world(on)
+  // The first Claude Code whose field holds several lines
+  on('session.version', () => ({ value: { version: '2.1.301', base: '2.1.301' } }) as never)
+  await $.session.start(QUIET as never)
+  for (const surface of ['desktop', 'vscode'] as const) {
+    const pane = (await mounted($, { ...PANE, surface } as never)) as unknown as Field
+    expect((await pane.find({ key: 'novo-prompt' }))?.props.rows).toBe(5)
+    expect((await pane.find({ key: 'nova-anotacao' }))?.props.rows).toBe(3)
+    expect(await pane.find({ key: AREA })).toBe(undefined)
+    expect(await pane.find({ key: NOTE_BOX })).toBe(undefined)
+    // A field of several lines breaks the line by itself: no "Nova linha", and no trial button
+    expect(await pane.find({ key: 'nova-linha' })).toBe(undefined)
+    expect(await pane.find({ key: 'caixa-larga' })).toBe(undefined)
+    if (surface !== 'desktop') continue
+    // A prompt of two lines typed in the field is noted whole, and sent as it was typed
+    await pane.input({ key: 'novo-prompt', text: 'Rode os testes\nde novo' })
+    await pane.press({ key: 'enviar-1' })
+    expect(sent.map(one => one.text)).toEqual(['Rode os testes\nde novo'])
+  }
 
-  expect(await pane.find({ key: AREA })).toBeDefined()
-  expect(await pane.find({ key: NOTE_BOX })).toBeDefined()
-  expect(await pane.find({ key: 'novo-prompt' })).toBe(undefined)
-  expect(await pane.find({ key: 'nova-anotacao' })).toBe(undefined)
-  expect(await pane.find({ key: 'nova-linha' })).toBe(undefined)
-  expect(await pane.find({ key: 'caixa-larga' })).toBe(undefined)
-
-  // VS Code draws no box: its fields are the app's own
-  const vscode = (await mounted($, { ...PANE, surface: 'vscode' } as never)) as unknown as Field
-  expect(await vscode.find({ key: AREA })).toBe(undefined)
-  expect(await vscode.find({ key: 'novo-prompt' })).toBeDefined()
+  const terminal = (await mounted($, { ...PANE, surface: 'terminal' } as never)) as unknown as Field
+  expect(await terminal.find({ key: AREA })).toBeDefined()
+  expect(await terminal.find({ key: NOTE_BOX })).toBeDefined()
+  expect(await terminal.find({ key: 'novo-prompt' })).toBe(undefined)
 })
 
-test('desktop: in a session where a box failed, the fields of one line are drawn in place of the boxes', async ($, on) => {
+test('terminal: in a session where a box failed, the fields are drawn in place of the boxes', async ($, on) => {
   world(on, BOX_FAILED)
   await $.session.start(QUIET as never)
-  const pane = (await mounted($, { ...PANE, surface: 'desktop' } as never)) as unknown as Field
+  const pane = (await mounted($, { ...PANE, surface: 'terminal' } as never)) as unknown as Field
 
   expect(await pane.find({ key: AREA })).toBe(undefined)
   expect(await pane.find({ key: NOTE_BOX })).toBe(undefined)
@@ -1795,7 +1809,7 @@ engineTest('english: with every section open and filled, no text of the panel is
   await $.turn.start({ text: 'the agent ended', turnId: 'turn-2' } as never)
   await pane.redraw()
   expect(await pane.find({ type: 'Text', text: 'After each answer, the first prompt enters in 5 seconds.' })).toBeDefined()
-  expect(((await pane.find({ key: NOTE_BOX }))?.props.props as { placeholder: string }).placeholder).toBe('Change line 1 and press Enter.')
+  expect((await pane.find({ key: 'nova-anotacao' }))?.props.placeholder).toBe('Change line 1 and press Enter.')
 })
 
 engineTest('english: the commands answer in English, by their English names', { options: ENGLISH }, async ($, on) => {
