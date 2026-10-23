@@ -1,7 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Ask, Board, Queued, SessionRow, Step, Term, Usage } from '../types'
+import type { Ask, Board, Port, Queued, SessionRow, Step, Term, Usage } from '../types'
+import { checked, listeningIn, portsIn, textsOf, withPorts } from './ports'
 import { commandName, dateText, decimal, setLang, t, weekdayText } from './texts'
 
 const PANE = 'painel-sessao'
@@ -397,7 +398,7 @@ function ago(ms: number): string {
 const STOPPED_AFTER_MS = 12 * 60 * 60 * 1000
 
 // One line of the list of sessions, from what a session's panel saved
-function rowOf(id: string, b: Board, now: number, isThis: boolean): SessionRow {
+function rowOf(id: string, b: Board, now: number, isThis: boolean, open: Set<number> | null = null): SessionRow {
   const at = b.steps.findIndex(step => step.status === 'current')
   const isStale = now - (b.savedAt ?? 0) > STOPPED_AFTER_MS
   const state: SessionRow['state'] =
@@ -427,6 +428,8 @@ function rowOf(id: string, b: Board, now: number, isThis: boolean): SessionRow {
     step: at < 0 ? '' : (b.steps[at]?.title ?? ''),
     decisions: (b.decisions ?? []).length,
     queued: b.queue.length,
+    // The ports of a session that ended or stopped are checked too: its server may still be running
+    ports: checked(b.ports ?? [], open),
   }
 }
 
@@ -440,13 +443,36 @@ async function sessionRows($: EngineInterface): Promise<SessionRow[]> {
     if (!key.startsWith('board:')) continue
     const id = key.slice('board:'.length)
     const saved = id === mine ? { ...(await read($, board)), savedAt: now } : await $.store.get(key)
-    if (isBoard(saved)) rows.push(rowOf(id, saved, now, id === mine))
+    if (isBoard(saved)) rows.push(rowOf(id, saved, now, id === mine, listening))
   }
   // A session that has not saved its board yet is still listed
-  if (!rows.some(row => row.isThis)) rows.push(rowOf(mine, { ...(await read($, board)), savedAt: now }, now, true))
+  if (!rows.some(row => row.isThis)) rows.push(rowOf(mine, { ...(await read($, board)), savedAt: now }, now, true, listening))
   const rank = (row: SessionRow): number => (row.isThis ? 0 : row.state === 'aguardando' ? 1 : 2)
 
   return rows.sort((a, b) => rank(a) - rank(b) || b.at - a.at).slice(0, 20)
+}
+
+// The ports the machine listened on at the last check, which the list of sessions also uses for the ports of the
+// other sessions; null before the first check, or where `netstat` could not run
+let listening: Set<number> | null = null
+
+// Asks the machine which ports are listening, and marks each port of the session open or closed. Where the
+// command cannot run (the mobile app, a machine without netstat) the ports stay without a state.
+async function checkPorts($: EngineInterface): Promise<void> {
+  try {
+    const ran = await $.process.run(['netstat', '-an'], { timeoutMs: 10000 })
+    listening = ran.exitCode === 0 ? listeningIn(ran.stdout) : null
+  } catch {
+    listening = null
+  }
+  const ports = (await read($, board)).ports ?? []
+  const now = checked(ports, listening)
+  if (now.some((one, i) => one.isOpen !== ports[i]?.isOpen)) await commit($, b => ({ ...b, ports: checked(b.ports ?? [], listening) }))
+}
+
+// The address without its scheme, as the panel shows it: localhost:3000
+function hostPort(one: Port): string {
+  return one.url.replace(/^https?:\/\//, '')
 }
 
 // What the model last read about the panel: the same state is not sent again with every prompt. Emptied
@@ -1016,10 +1042,11 @@ export const register: Register = (on, options) => {
         .then(() => arm($))
         .catch(() => {})
     })
-    // Once a minute: the list of sessions is read again, and the write redraws the panel, so "há 12 min"
-    // and the count of sessions waiting stay current
+    // Once a minute: the ports are checked, the list of sessions is read again, and the write redraws the
+    // panel, so "há 12 min", the count of sessions waiting and whether each port is open stay current
     const refresh = async (): Promise<void> => {
       try {
+        await checkPorts($)
         const sessions = await sessionRows($)
         await update($, view, now => ({ ...now, sessions, minuteTick: (now.minuteTick ?? 0) + 1 }))
       } catch {
@@ -1253,6 +1280,27 @@ export const register: Register = (on, options) => {
     }
   })
 
+  // The ports of the session: the local addresses a shell command, the output of a background task or a browser
+  // tool names. A subagent's tools count: a server it starts belongs to the session. The tool's result is
+  // returned as it came, whatever happens here.
+  on('tool.call', async ($, e, next) => {
+    const ran = await next(e)
+    if (e.tool === 'mcp__painel-sessao__atualizar' || ran.deny !== undefined) return ran
+    try {
+      const input = e as unknown as Record<string, unknown>
+      const seen = textsOf(e.tool, input, ran.text).flatMap(one => portsIn(one.text, one.isCommand))
+      if (seen.length === 0) return ran
+      const at = await $.clock.now()
+      await commit($, b => ({ ...b, ports: withPorts(b.ports ?? [], seen, at) }))
+      // A server started in the background takes a moment to listen: the check waits for it
+      $.clock.after(4000, () => void checkPorts($).catch(() => {}))
+    } catch {
+      // A port not read leaves the tool's result as it is
+    }
+
+    return ran
+  })
+
   // The line under each answer: the day, when the turn started, when it ended and how long it took
   on('turn.complete', async ($, e, next) => {
     const ran = await next(e)
@@ -1410,7 +1458,9 @@ export const register: Register = (on, options) => {
     }
     const b = await read($, board)
     const at = b.steps.findIndex(step => step.status === 'current')
-    if (e.props.hasSurvey || (at < 0 && b.queue.length === 0)) return next(e)
+    // The band names the ports that are open, or not checked yet: a closed one is in the panel only
+    const live = (b.ports ?? []).filter(one => one.isOpen !== false)
+    if (e.props.hasSurvey || (at < 0 && b.queue.length === 0 && live.length === 0)) return next(e)
 
     const { Box, Text, Button } = $.ui.resolve(e)
     const theirs = await next(e)
@@ -1445,6 +1495,11 @@ export const register: Register = (on, options) => {
               onPress={() => void commit($, now => ({ ...now, auto: false, pending: undefined, hold: undefined }))}
             />
           )}
+          {live.length > 0 && (
+            <Text dimColor>
+              {(at >= 0 || b.queue.length > 0 ? '· ' : '') + live.map(hostPort).join(' · ')}
+            </Text>
+          )}
           <Button
             key="abrir-painel"
             label={t('Painel')}
@@ -1460,6 +1515,7 @@ export const register: Register = (on, options) => {
     const table = $.ui.resolve(e)
     const { Box, Text, Button } = table
     const Input = 'Input' in table ? table.Input : null
+    const Link = 'Link' in table ? table.Link : null
     // The text box that receives each key is drawn in the terminal only: on 02/10/2026 the desktop app
     // (Claude Code 2.1.286) drew nothing for a Client and never ran its file. Elsewhere the prompt is
     // written line by line in the app's own field. On 06/10/2026, with 2.1.288, the desktop app did run
@@ -1813,6 +1869,18 @@ export const register: Register = (on, options) => {
             ? { text: t('Aguardando você ') + ago(clockNow - b.turnEndedAt), color: ACCENT }
             : { text: t('Nenhuma resposta nesta sessão desde que o painel foi ligado'), color: undefined }
 
+    // A local address: a link the surface opens in the browser where it draws links, else its text. The desktop
+    // app makes a link only of https: and of http://localhost; any other address it would draw as plain text.
+    const address = (one: Port, isDim: boolean) =>
+      Link === null || isDim || !/^(https:|http:\/\/localhost[:/])/.test(one.url) ? (
+        <Text dimColor={isDim}>{hostPort(one)}</Text>
+      ) : (
+        <Link href={one.url} label={hostPort(one)} />
+      )
+    const portState = (one: Port): string =>
+      one.isOpen === true ? t('no ar') : one.isOpen === false ? t('fechada') : t('não conferida')
+    const ports = b.ports ?? []
+
     const sessions = v.sessions ?? []
     // The number beside the second view's name: the other sessions that wait for the user
     const waitingElsewhere = sessions.filter(row => row.state === 'aguardando' && !row.isThis).length
@@ -1887,6 +1955,12 @@ export const register: Register = (on, options) => {
                 <Text dimColor wrap="truncate-end">
                   {row.step}
                 </Text>
+              )}
+              {row.ports.some(one => one.isOpen !== false) && (
+                <Box flexDirection="row" columnGap={1} flexWrap="wrap">
+                  <Text dimColor>{t('Portas')}</Text>
+                  {row.ports.filter(one => one.isOpen !== false).map(one => address(one, false))}
+                </Box>
               )}
             </Box>
           ))}
@@ -1976,6 +2050,19 @@ export const register: Register = (on, options) => {
                 t('{a} de {b} passos concluídos', { a: done.length, b: b.steps.length }),
                 barWidth,
               )}
+            </Box>
+          )}
+          {ports.length > 0 && (
+            <Box flexDirection="column" marginTop={breath}>
+              {ports.map(one => (
+                <Box flexDirection="row" columnGap={1}>
+                  <Text color={one.isOpen === true ? DONE : undefined} dimColor={one.isOpen !== true}>
+                    ●
+                  </Text>
+                  {address(one, one.isOpen === false)}
+                  <Text dimColor>{portState(one)}</Text>
+                </Box>
+              ))}
             </Box>
           )}
         </Box>

@@ -324,6 +324,11 @@ const EN: Record<string, string> = {
   'Excluir todas as anotações?': 'Delete all notes?',
   Excluir: 'Delete',
   Manter: 'Keep',
+  // The local addresses of the session
+  Portas: 'Ports',
+  'no ar': 'open',
+  fechada: 'closed',
+  'não conferida': 'not checked',
   '⧉ Copiar passos, decisões, pontos e termos': '⧉ Copy steps, decisions, points and terms',
 }
 

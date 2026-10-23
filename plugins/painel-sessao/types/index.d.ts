@@ -68,8 +68,21 @@ export type Board = {
   name?: string
   /** True after the session ended, until it starts again. */
   ended?: boolean
+  /** The local addresses the session's tools named, the one seen last first; absent in a board saved before 23/10/2026. */
+  ports?: Port[]
   /** When the board was last written to the store (epoch ms); 0 before the first write. */
   savedAt: number
+}
+
+/** A local address a tool of the session named: a server it started, or a page it opened in a browser. */
+export type Port = {
+  port: number
+  /** The address as the user types it in the browser, such as http://localhost:3000. */
+  url: string
+  /** When a tool last named it (epoch ms). */
+  seenAt: number
+  /** Whether the machine was listening on the port at the last check; absent before the first check, or where none can run. */
+  isOpen?: boolean
 }
 
 /** One limit of the plan: how much of its window is used and when the window resets (ISO 8601). */
@@ -130,6 +143,8 @@ export type SessionRow = {
   step: string
   decisions: number
   queued: number
+  /** The session's local addresses, with the state the session that draws the list checked them in. */
+  ports: Port[]
 }
 
 declare module 'claude-code' {

@@ -4,6 +4,8 @@ What changed in each version of `painel-sessao`. People who installed the plugin
 
 ## Unreleased
 
+- Ports of the session: the local addresses (such as `localhost:3000`) that the session's commands, background tasks and browser tools name are shown at the top of the panel, in the band above the prompt and under each session in the "Sessões" tab, so each browser can be matched to its session. Once a minute the panel checks which of them are listening and marks each one open or closed.
+
 ## 0.2.0 (2026-10-09)
 
 First public version.

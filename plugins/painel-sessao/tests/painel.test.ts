@@ -165,8 +165,17 @@ function world(on: On, stored: Record<string, unknown> = {}) {
   on('turn.complete', (_$, e) => ({ text: e.answer }) as never)
   on('tool.check', () => ({ decision: rules.check }) as never)
   on('ui.render', () => ({ type: 'engine', ref: 0 }) as never)
+  // Set by a test: what `netstat -an` writes on this machine, and what the session's other tools answer. With
+  // `netstat` null the command cannot run, as on a surface without processes.
+  const machine: { netstat: string | null; runs: string[][]; output: string } = { netstat: null, runs: [], output: '' }
+  on('process.run', (_$, e) => {
+    machine.runs.push([...(e as { argv: string[] }).argv])
+    if (machine.netstat === null) return { deny: 'no process here' } as never
+    return { value: { exitCode: 0, stdout: machine.netstat, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+  })
+  on('tool.call', () => ({ result: machine.output, text: machine.output }) as never)
 
-  return { clock, sent, toasts, filled, copied, moves, commands, described, titles, deleted, box, gate, rules, past }
+  return { clock, sent, toasts, filled, copied, moves, commands, described, titles, deleted, box, gate, rules, past, machine }
 }
 
 test('a prompt the user typed is listed with its time, and the model reads how to update the panel', async ($, on) => {
@@ -1870,4 +1879,111 @@ engineTest('a time zone the system does not know is told to the user, and the pa
 
   const ended = await $.turn.complete({ answer: 'Pronto.', durationMs: 0, isAborted: false, turnId: 'turn-1', reason: 'answer' } as never)
   expect(String(ended.text)).toContain(' · pergunta ')
+})
+
+// The ports of the session, done on 23/10/2026: the user works with several sessions, each with a browser open on
+// a port of its own, and did not know which browser belonged to which session
+
+// What `netstat -an` writes on Windows, with the ports given listening. The state is in the system's language
+// (German here): a listening port is told by its foreign address, not by the word
+function netstat(...listening: number[]): string {
+  return [
+    'Conexões ativas',
+    '',
+    '  Proto  Endereço local         Endereço externo       Estado',
+    '  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING',
+    ...listening.map(port => '  TCP    [::1]:' + port + '             [::]:0                 ABHÖREN'),
+    '  TCP    [::1]:5173             [::1]:57667            ESTABLISHED',
+    '  UDP    0.0.0.0:5353           *:*',
+  ].join('\r\n')
+}
+
+test('ports: a server a command starts is listed, checked against the machine, and shown open in the band and the panel', async ($, on) => {
+  const env = world(on)
+  env.rules.check = 'allow'
+  await $.session.start(STARTED as never)
+  env.machine.output = '  VITE v5.4.0  ready in 312 ms\n\n  ➜  Local:   http://localhost:5173/\n  ➜  Network: use --host to expose'
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b1', command: 'npm run dev', run_in_background: true } as never)
+
+  const pane = await mounted($, { ...PANE, surface: 'desktop' } as never)
+  expect(await pane.find({ type: 'Link', text: 'localhost:5173' })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: 'não conferida' })).toBeDefined()
+
+  // The check waits 4 seconds for the server to listen
+  env.machine.netstat = netstat(5173)
+  await env.clock.advance(4500)
+  await pane.redraw()
+  expect(env.machine.runs.at(-1)).toEqual(['netstat', '-an'])
+  expect(await pane.find({ type: 'Text', text: 'no ar' })).toBeDefined()
+  const link = (await pane.find({ type: 'Link', text: 'localhost:5173' })) as { props: { href: string } }
+  expect(link.props.href).toBe('http://localhost:5173')
+
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' } as never)
+  expect(await band.find({ type: 'Text', text: 'localhost:5173' })).toBeDefined()
+
+  // The server stops: the next check, once a minute, marks it closed; the band no longer names it
+  env.machine.netstat = netstat()
+  await env.clock.advance(60_000)
+  await pane.redraw()
+  expect(await pane.find({ type: 'Text', text: 'fechada' })).toBeDefined()
+  expect(await pane.find({ type: 'Link', text: 'localhost:5173' })).toBe(undefined)
+  expect(await pane.find({ type: 'Text', text: 'localhost:5173' })).toBeDefined()
+  const after = await $.ui.mount({ ...BAND, surface: 'desktop' } as never)
+  expect(await after.find({ type: 'Text', text: /localhost:5173/ })).toBe(undefined)
+})
+
+test('ports: the address of a database, a file read, a list of the machine\'s ports and a subagent\'s browser are told apart', async ($, on) => {
+  const env = world(on)
+  env.rules.check = 'allow'
+  // supabase start: the API and the Studio are pages, the database is not
+  env.machine.output = [
+    '         API URL: http://127.0.0.1:54321',
+    '          DB URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres',
+    '      Studio URL: http://127.0.0.1:54323',
+    '       Redis: redis://localhost:6379',
+  ].join('\n')
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b1', command: 'npx supabase start' } as never)
+  // A file that names an address is configuration, not a server of the session
+  env.machine.output = 'NEXT_PUBLIC_API=http://localhost:8080'
+  await $.tool.call({ tool: 'Read', tool_use_id: 'r1', file_path: '/work/loja-web/.env' } as never)
+  // A list of every port of the machine names the servers of every session
+  env.machine.output = netstat(3000, 4000)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b2', command: 'netstat -ano | grep LISTEN' } as never)
+  // A command's own flag names the port; a page a browser tool opens, with the output it gave, counts too
+  env.machine.output = ''
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b3', command: 'docker run -d -p 8088:80 nginx' } as never)
+  await $.tool.call({ tool: 'mcp__Claude_Browser__navigate', tool_use_id: 'n1', url: 'http://app.localhost:4321/login' } as never)
+
+  const pane = await mounted($, { ...PANE, surface: 'desktop' } as never)
+  const links = ((await pane.findAll({ type: 'Link', text: /./ })) as { text: string }[]).map(one => one.text)
+  expect(links).toEqual(['localhost:8088', 'localhost:54321', 'localhost:54323'])
+  // The desktop app makes no link of an address other than localhost: the panel draws it as text
+  expect(await pane.find({ type: 'Text', text: 'app.localhost:4321' })).toBeDefined()
+})
+
+test('ports: the list of sessions names the open ports of each session, checked by the session that draws it', async ($, on) => {
+  const env = world(on, {
+    'board:sessao-b': {
+      asks: [],
+      steps: [],
+      terms: [],
+      points: [],
+      queue: [],
+      name: 'cte-platform',
+      savedAt: START - 60_000,
+      ports: [
+        { port: 3000, url: 'http://localhost:3000', seenAt: START - 60_000, isOpen: true },
+        { port: 6006, url: 'http://localhost:6006', seenAt: START - 90_000, isOpen: true },
+      ],
+    },
+  })
+  // The other session saved both open; on this machine, now, only 3000 listens
+  env.machine.netstat = netstat(3000)
+  await $.session.start(STARTED as never)
+  await env.clock.advance(60_000)
+  const pane = (await $.ui.mount({ ...PANE, surface: 'desktop' } as never)) as unknown as Field
+  await pane.press({ key: 'aba-sessoes' })
+  expect(await pane.find({ type: 'Text', text: 'Portas' })).toBeDefined()
+  expect(await pane.find({ type: 'Link', text: 'localhost:3000' })).toBeDefined()
+  expect(await pane.find({ type: 'Link', text: 'localhost:6006' })).toBe(undefined)
 })
