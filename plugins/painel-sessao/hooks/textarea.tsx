@@ -1,7 +1,9 @@
 import type { ClientKeyEvent, ClientModule } from 'claude-code'
 
-type Props = { placeholder: string; hint: string; accent: string; minRows: number }
-type State = { text: string; caret: number; isActive: boolean }
+// `text` and `seed`: the text the plugin puts in the box, such as a line of the notes to change. The box takes it
+// each time `seed` changes, and keeps what the user types until then.
+type Props = { placeholder: string; hint: string; accent: string; minRows: number; text?: string; seed?: number }
+type State = { text: string; caret: number; isActive: boolean; seed?: number }
 type Row = { start: number; end: number }
 
 const START: State = { text: '', caret: 0, isActive: false }
@@ -116,17 +118,26 @@ function afterKey(state: State, event: ClientKeyEvent, width: number): State | n
 // A text box of several rows: Enter notes the text, Enter with Ctrl, Shift or both breaks the line
 const TextArea: ClientModule<Props, State> = (props, surface) => {
   const { Box, Text } = surface.elements
-  const state = surface.state ?? START
+  const seed = props.seed ?? 0
+  // The text the plugin put in the box replaces what was typed when its seed is new
+  const current = (): State => {
+    const now = surface.state ?? START
+    if ((now.seed ?? 0) === seed) return now
+    const text = props.text ?? ''
+
+    return { text, caret: text.length, isActive: now.isActive || text !== '', seed }
+  }
+  const state = current()
   // The box's body: the region less the frame, the padding and one cell for the caret at a row's end
   const width = Math.max(8, (surface.columns || 44) - 5)
 
   surface.onPointer(event => {
-    const now = surface.state ?? START
+    const now = current()
     if (event.type === 'down' && !now.isActive) surface.setState({ ...now, isActive: true })
   })
 
   surface.onKey(event => {
-    const now = { ...(surface.state ?? START), isActive: true }
+    const now = { ...current(), isActive: true }
     const next = afterKey(now, event, width)
     if (next !== null) {
       surface.setState(next)
@@ -134,7 +145,7 @@ const TextArea: ClientModule<Props, State> = (props, surface) => {
     }
     if (now.text.trim() === '') return
     surface.post({ kind: 'submit', text: now.text })
-    surface.setState({ ...START, isActive: true })
+    surface.setState({ ...START, isActive: true, seed })
   })
 
   const rows = rowsOf(state.text, width)
