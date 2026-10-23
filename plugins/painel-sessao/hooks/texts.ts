@@ -294,6 +294,7 @@ const EN: Record<string, string> = {
   // My last messages
   'Nenhuma mensagem enviada desde que o painel foi ligado.': 'No messages sent since the panel was turned on.',
   'antes ↗': 'earlier ↗',
+  antes: 'earlier',
   '▾ Carregar mais {n}': '▾ Load {n} more',
   '▴ Mostrar só 5': '▴ Show only 5',
   'Não achei essa mensagem na conversa. Ela ainda não apareceu na tela com o painel ligado.':

@@ -211,7 +211,10 @@ test('a prompt the user typed is listed with its time, and the model reads how t
   expect(changed.context?.[0]).toContain('Um ponto novo')
 
   const pane = await mounted($, { ...PANE, surface: 'desktop' } as never)
-  expect(await pane.find({ type: 'Button', text: '11:44 ↗' })).toBeDefined()
+  // The desktop app refuses to scroll its conversation: the time is text, in the accent color, not a button
+  const time = await pane.find({ type: 'Text', text: '11:44' })
+  expect(time?.props.color).toBe('#D97757')
+  expect(await pane.find({ key: 'ir-' + START })).toBe(undefined)
   expect(await pane.find({ type: 'Text', text: 'Qual é o próximo passo?' })).toBeDefined()
 })
 
@@ -363,10 +366,10 @@ test('desktop, Claude Code older than 2.1.301: "Anotar" notes what is typed, "Li
 
 // The test kit has no conversation to scroll, so these two tests check which row the mod found, not the scroll:
 // with a row, the mod asks for the scroll and reports the kit's refusal; without one, it says it found none
-test('the time of a message asks for a scroll once the conversation has drawn the row of that message', async ($, on) => {
+test('terminal: the time of a message asks for a scroll once the conversation has drawn the row of that message', async ($, on) => {
   const env = world(on)
   await $.prompt.submit({ text: 'Qual é o próximo passo?', wait: false, origin: { kind: 'composer' } })
-  const pane = (await mounted($, { ...PANE, surface: 'desktop' } as never)) as unknown as Field
+  const pane = (await mounted($, { ...PANE, surface: 'terminal' } as never)) as unknown as Field
 
   // The conversation has not drawn the row yet
   await pane.press({ key: 'ir-' + START })
@@ -374,7 +377,7 @@ test('the time of a message asks for a scroll once the conversation has drawn th
 
   await $.ui.render({
     component: 'UserMessage',
-    surface: 'desktop',
+    surface: 'terminal',
     requestId: 'row-7',
     props: { text: 'Qual é o próximo passo?', origin: { kind: 'composer' }, isExpanded: true },
   } as never)
@@ -695,7 +698,7 @@ test('a prompt sent while an answer runs says so until its turn starts, and leav
   expect(await pane.find({ key: 'excluir-1' })).toBe(undefined)
   expect(env.sent).toHaveLength(0)
   // The prompt sent from the panel is listed among the messages of the user, with its time
-  expect(await pane.find({ type: 'Button', text: '11:44 ↗' })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: '11:44' })).toBeDefined()
 
   release()
   await pressing
@@ -767,7 +770,7 @@ test('a prompt marked as sent leaves the list when a turn starts with its text',
   await $.turn.start({ text: 'Atualize a timeline', turnId: 'turn-9' } as never)
   await pane.redraw()
   expect(await pane.find({ key: 'mais-1' })).toBe(undefined)
-  expect(await pane.findAll?.({ type: 'Button', text: '11:44 ↗' })).toHaveLength(1)
+  expect(await pane.findAll?.({ type: 'Text', text: '11:44' })).toHaveLength(1)
 })
 
 // The end of an answer of the main conversation, as the engine raises it
@@ -906,7 +909,7 @@ test('/painel-recarregar fills the panel of a session that ran without it: past 
 
   const pane = (await mounted($, { ...PANE, surface: 'desktop' } as never)) as unknown as Field
   // The two past messages have no time and come before the one sent with the panel on
-  expect(await pane.findAll?.({ type: 'Button', text: 'antes ↗' })).toHaveLength(2)
+  expect(await pane.findAll?.({ type: 'Text', text: /^antes$/ })).toHaveLength(2)
   expect(await pane.find({ type: 'Text', text: 'Crie a tela de usuários' })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: 'Stop hook feedback' })).toBe(undefined)
   expect(await pane.findAll?.({ type: 'Text', text: 'Qual é o próximo passo?' })).toHaveLength(1)
@@ -965,8 +968,8 @@ test('the list of messages names each day once it goes beyond today, and names n
   expect(await pane.findAll?.({ type: 'Text', text: /^Ontem · 05\/10\/2026$/ })).toHaveLength(1)
   // The two messages of 02/10 are under one line
   expect(await pane.findAll?.({ type: 'Text', text: /^02\/10\/2026 · há 4 dias$/ })).toHaveLength(1)
-  expect(await pane.find({ type: 'Button', text: '23:50 ↗' })).toBeDefined()
-  expect(await pane.find({ type: 'Button', text: '00:10 ↗' })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: '23:50' })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: '00:10' })).toBeDefined()
 })
 
 test('terminal notes: the box writes each line of its text, a line is changed in the box, deleted, and all are cleared after a confirmation', async ($, on) => {
@@ -1063,7 +1066,7 @@ test('a prompt that did not enter is not listed among the messages sent', async 
   env.rules.drop = 'bloqueado por uma regra'
   await pane.press({ key: 'enviar-1' })
   await pane.redraw()
-  expect(await pane.find({ type: 'Button', text: '11:44 ↗' })).toBe(undefined)
+  expect(await pane.find({ type: 'Text', text: '11:44' })).toBe(undefined)
   expect(await pane.find({ type: 'Text', text: 'Nenhuma mensagem enviada desde que o painel foi ligado.' })).toBeDefined()
 
   // Sent again with the rule gone, it enters once and is listed once
@@ -1071,7 +1074,7 @@ test('a prompt that did not enter is not listed among the messages sent', async 
   await pane.press({ key: 'enviar-1' })
   await pane.redraw()
   expect(env.sent).toHaveLength(1)
-  expect(await pane.findAll?.({ type: 'Button', text: '11:44 ↗' })).toHaveLength(1)
+  expect(await pane.findAll?.({ type: 'Text', text: '11:44' })).toHaveLength(1)
 })
 
 test('a failure while the panel is filled from the conversation is told to the user', async ($, on) => {
@@ -1540,7 +1543,7 @@ test('a prompt sent that starts no turn is noted again after two minutes with no
   await pane.redraw()
   expect(await pane.find({ key: 'enviar-1' })).toBeDefined()
   // It is not listed among the messages sent
-  expect(await pane.find({ type: 'Button', text: '11:44 ↗' })).toBe(undefined)
+  expect(await pane.find({ type: 'Text', text: '11:44' })).toBe(undefined)
 })
 
 test('desktop: a move of focus the user makes in the pane does not reach the engine, which would draw the pane again', async ($, on) => {
@@ -1924,7 +1927,7 @@ engineTest('the times of the panel follow the time zone of the option', { option
   await $.prompt.submit({ text: 'Qual é o próximo passo?', wait: false, origin: { kind: 'composer' } })
   const pane = (await mounted($, { ...PANE, surface: 'desktop' } as never)) as unknown as Field
   // 14:44 UTC is 23:44 in Tokyo
-  expect(await pane.find({ type: 'Button', text: '23:44 ↗' })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: '23:44' })).toBeDefined()
 
   const ended = await $.turn.complete({ answer: 'Pronto.', durationMs: 0, isAborted: false, turnId: 'turn-1', reason: 'answer' } as never)
   expect(ended.text).toBe('⏱ 02/10/2026 · pergunta 23:44 · resposta 23:44 · 0 s (GMT+9)')

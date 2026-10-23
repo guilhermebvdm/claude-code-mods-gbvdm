@@ -1718,7 +1718,8 @@ export const register: Register = (on, options) => {
     // held 77 characters on 06/10/2026.
     const rowChars = Math.max(20, Math.floor((e.props.bodyColumns - 6) * (e.surface === 'terminal' ? 1 : 1.2)))
 
-    // Scrolls the conversation to the row of a message the user sent
+    // Scrolls the conversation to the row of a message the user sent, where Claude Code draws the conversation
+    const canJump = e.surface === 'terminal'
     const jump = async (ask: Ask) => {
       // The row kept when the message entered the conversation; for a message older than that record, the
       // last row the conversation showed with the same text
@@ -2435,15 +2436,22 @@ export const register: Register = (on, options) => {
                   </Text>
                 ) : null,
                 <Box flexDirection="row" columnGap={1} alignItems="center">
+                  {/* The time scrolls the conversation to the message where Claude Code draws the conversation:
+                      the terminal. The desktop app draws its own and refuses the scroll ("transcript not
+                      scrollable here", seen on 23/10/2026), so there the time is text, in the accent color. */}
                   <Box flexShrink={0}>
-                    <Button
-                      // A message read back from the conversation has no time: its key is its place in the list
-                      key={ask.at === 0 ? 'ir-antiga-' + i : 'ir-' + ask.at}
-                      label={ask.at === 0 ? t('antes ↗') : clock(ask.at) + ' ↗'}
-                      plain
-                      dimColor={i > 0}
-                      onPress={() => void jump(ask)}
-                    />
+                    {canJump ? (
+                      <Button
+                        // A message read back from the conversation has no time: its key is its place in the list
+                        key={ask.at === 0 ? 'ir-antiga-' + i : 'ir-' + ask.at}
+                        label={ask.at === 0 ? t('antes ↗') : clock(ask.at) + ' ↗'}
+                        plain
+                        dimColor={i > 0}
+                        onPress={() => void jump(ask)}
+                      />
+                    ) : (
+                      <Text color={ACCENT}>{ask.at === 0 ? t('antes') : clock(ask.at)}</Text>
+                    )}
                   </Box>
                   <Text wrap="truncate-end" dimColor={i > 0}>
                     {oneLine(ask.text, 120)}
