@@ -275,8 +275,6 @@ const EN: Record<string, string> = {
   Anotar: 'Queue',
   '↵ Nova linha': '↵ New line',
   '✕ Limpar linhas': '✕ Clear lines',
-  'Voltar ao campo de uma linha': 'Back to the one-line field',
-  'Testar caixa larga de várias linhas': 'Try the wide multi-line box',
   'Nenhum prompt anotado.': 'No queued prompts.',
   '⋮ mais {n} linha': '⋮ {n} more line',
   '⋮ mais {n} linhas': '⋮ {n} more lines',
@@ -315,6 +313,9 @@ const EN: Record<string, string> = {
   'Escreva uma anotação e tecle Enter. Cada Enter começa uma linha.': 'Write a note and press Enter. Each Enter starts a line.',
   'Altere a linha {n} e tecle Enter.': 'Change line {n} and press Enter.',
   Escrever: 'Write',
+  'Clique aqui e escreva uma anotação. Cada linha do texto vira uma linha das anotações.':
+    'Click here and write a note. Each line of the text becomes a line of the notes.',
+  'Enter grava · Ctrl+Shift+Enter quebra a linha': 'Enter writes · Ctrl+Shift+Enter breaks the line',
   Salvar: 'Save',
   '↑ Subir linha': '↑ Move line up',
   '↓ Descer linha': '↓ Move line down',

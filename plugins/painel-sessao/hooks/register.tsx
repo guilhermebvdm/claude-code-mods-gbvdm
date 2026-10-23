@@ -338,6 +338,33 @@ async function withNote($: EngineInterface, text: string): Promise<boolean> {
   return isAdded
 }
 
+// Writes what the user wrote for the notes: the line being changed is replaced by the text, one line for each
+// line of it; with no line being changed, the text is added as new lines
+async function submitNote($: EngineInterface, text: string): Promise<boolean> {
+  const at = (await read($, view)).editingNote
+  if (at === undefined) return withNote($, text)
+  const lines = text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map(line => line.trimEnd().slice(0, NOTE_LINE_LIMIT))
+  let isWritten = false
+  await commit($, now => {
+    const notes = [...(now.notes ?? [])]
+    isWritten = notes.length - 1 + lines.length <= NOTES_LIMIT
+    if (isWritten) notes.splice(at, 1, ...lines)
+
+    return isWritten ? { ...now, notes } : now
+  })
+  if (!isWritten) {
+    $.ui.toast(t('Anotações já tem {n} linhas, que é o limite. Exclua alguma antes de escrever outra.', { n: NOTES_LIMIT }))
+
+    return false
+  }
+  await update($, view, now => ({ ...now, editingNote: undefined }))
+
+  return true
+}
+
 // Notes a prompt, unless the panel already keeps as many as it may: the oldest is never dropped in silence
 async function noted($: EngineInterface, text: string): Promise<boolean> {
   if (text.trim() === '') return false
@@ -1353,13 +1380,13 @@ export const register: Register = (on, options) => {
     return hasAnswerLine ? { ...ran, text: theirs + line } : ran
   })
 
-  // The text box of the panel posts its text when the user presses Enter alone
+  // A text box of the panel posts its text when the user presses Enter alone: the box of the prompts notes a
+  // prompt, the box of the notes writes the notes
   on('ui.message', async ($, e, next) => {
     const data = e.data as { kind?: unknown; text?: unknown } | null
-    if (e.element !== 'area-prompt' || data === null || data.kind !== 'submit' || typeof data.text !== 'string') {
-      return next(e)
-    }
-    await noted($, data.text)
+    if (data === null || data.kind !== 'submit' || typeof data.text !== 'string') return next(e)
+    if (e.element === 'area-prompt') await noted($, data.text)
+    else if (e.element === 'area-nota') await submitNote($, data.text)
 
     return next(e)
   })
@@ -1433,10 +1460,11 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // The text box of several lines failed on this surface: the panel goes back to the app's own field
+  // A text box of several lines failed: from then on the panel of this session draws the app's own fields of
+  // one line in their place, and says why once
   on('ui.fault', async ($, e, next) => {
-    if ((await read($, board)).wideBox === true) {
-      await commit($, now => ({ ...now, wideBox: false }))
+    if ((e.element === 'area-prompt' || e.element === 'area-nota') && (await read($, board)).boxFailed !== true) {
+      await commit($, now => ({ ...now, boxFailed: true }))
       $.ui.toast(
         t('A caixa de várias linhas não funcionou neste aplicativo: {reason}. O painel voltou ao campo de uma linha.', {
           reason: oneLine(e.reason, 120),
@@ -1516,16 +1544,15 @@ export const register: Register = (on, options) => {
     const { Box, Text, Button } = table
     const Input = 'Input' in table ? table.Input : null
     const Link = 'Link' in table ? table.Link : null
-    // The text box that receives each key is drawn in the terminal only: on 02/10/2026 the desktop app
-    // (Claude Code 2.1.286) drew nothing for a Client and never ran its file. Elsewhere the prompt is
-    // written line by line in the app's own field. On 06/10/2026, with 2.1.288, the desktop app did run
-    // a Client's file; whether the keys reach it there was not checked, so this choice stands.
-    // On 07/10/2026 the user can turn the box on in the desktop app to try it there ("Testar caixa larga"),
-    // because the app gives its own field a width the mod cannot change.
+    // The text box of several lines, which receives each key, is where the prompts and the notes are written
+    // wherever the surface draws one: the terminal, and the desktop app since the user tried it there on
+    // 23/10/2026 ("Testar caixa larga" worked). The app's own field of one line is kept for a surface with no
+    // box (VS Code) and for a session where the box failed.
     const b = await read($, board)
     paneSurface = e.surface
-    const isBoxOn = e.surface === 'terminal' || (e.surface === 'desktop' && b.wideBox === true)
-    const Client = isBoxOn && 'Client' in table ? table.Client : null
+    const hasBoxFailed = b.boxFailed === true
+    const hasBox = e.surface === 'terminal' || e.surface === 'desktop'
+    const Client = hasBox && !hasBoxFailed && 'Client' in table ? table.Client : null
     // The desktop app keeps what the user types in a field across drawings by itself, as long as the mod
     // draws no value for it or the same one; elsewhere the mod draws what was typed, as before
     const keepsTyping = e.surface === 'desktop'
@@ -1550,7 +1577,9 @@ export const register: Register = (on, options) => {
 
     const remove = (item: Queued) => commit($, now => ({ ...now, queue: now.queue.filter(one => one.id !== item.id) }))
 
-    const send = (item: Queued) => dispatch($, item)
+    // A sending that ends after the module was replaced (a reload while the prompt waited for an answer to end)
+    // can no longer write the panel: nothing is left to do then
+    const send = (item: Queued) => dispatch($, item).catch(() => false)
 
     // Turns the automatic sending on or off; either way, a sending that was waiting is called off
     const setAuto = async (isOn: boolean) => {
@@ -1599,6 +1628,8 @@ export const register: Register = (on, options) => {
       if (key === 'novo-prompt') typing = ''
       else noteTyping = ''
       await update($, typed, now => (key === 'novo-prompt' ? { ...now, prompt: '' } : { ...now, note: '' }))
+      // The box of the notes takes the empty text too
+      if (key === 'nova-anotacao') await update($, view, now => ({ ...now, noteBox: { seed: (now.noteBox?.seed ?? 0) + 1, text: '' } }))
     }
 
     // Keeps the line in the field as a line of the prompt being written, and empties the field. After a
@@ -1617,30 +1648,24 @@ export const register: Register = (on, options) => {
     const notes = b.notes ?? []
     // Enter in the field of the notes: replaces the line being changed, or adds what was typed as new lines
     const writeNote = async (text: string) => {
-      const at = v.editingNote
-      if (at !== undefined) {
-        await emptied('nova-anotacao')
-        await commit($, now => ({
-          ...now,
-          notes: (now.notes ?? []).map((line, i) => (i === at ? text.trimEnd().slice(0, NOTE_LINE_LIMIT) : line)),
-        }))
-        await update($, view, now => ({ ...now, editingNote: undefined }))
-
-        return
-      }
-      if (await withNote($, text)) {
+      if (await submitNote($, text)) {
         await emptied('nova-anotacao')
         // A blank text changed no note, so nothing would draw the field again, empty: this value does.
         // It is a state write because a redraw asked with $.ui.invalidate needed a second click (02/10/2026).
         if (text.trim() === '') await update($, view, now => ({ ...now, fieldTick: (now.fieldTick ?? 0) + 1 }))
       }
     }
-    // Puts a line of the notes in the field, to be changed there
+    // Puts a line of the notes in the box (or the field), to be changed there
     const editNote = (at: number) => {
       noteTyping = notes[at] ?? ''
       fieldSet.set('nova-anotacao', noteTyping)
 
-      return update($, view, now => ({ ...now, editingNote: at, isClearingNotes: undefined }))
+      return update($, view, now => ({
+        ...now,
+        editingNote: at,
+        isClearingNotes: undefined,
+        noteBox: { seed: (now.noteBox?.seed ?? 0) + 1, text: notes[at] ?? '' },
+      }))
     }
     const dropNote = async (at: number) => {
       // A change under way is called off, and the text it had put in the field goes with it
@@ -2277,19 +2302,6 @@ export const register: Register = (on, options) => {
                 </Box>
               </Box>
             )}
-            {/* The app gives its own field a fixed width. The box of several lines takes the whole width of
-                the panel; whether the desktop app sends it the keys was not seen on screen, so it is a trial
-                the user turns on and off */}
-            {e.surface === 'desktop' && 'Client' in table && (
-              <Box flexDirection="row" columnGap={1} rowGap={breath} alignItems="center" flexWrap="wrap">
-                <Button
-                  key="caixa-larga"
-                  label={b.wideBox === true ? t('Voltar ao campo de uma linha') : t('Testar caixa larga de várias linhas')}
-                  dimColor
-                  onPress={() => void commit($, now => ({ ...now, wideBox: now.wideBox !== true }))}
-                />
-              </Box>
-            )}
             {b.queue.length === 0 && (
               <Text dimColor italic>
                 {t('Nenhum prompt anotado.')}
@@ -2451,35 +2463,7 @@ export const register: Register = (on, options) => {
           t('Notas'),
           summaries.notas ?? '',
           <Box flexDirection="column">
-            <Text bold>{t('Pontos importantes')}</Text>
-            {b.points.length === 0 && (
-              <Text dimColor italic>
-                {t('Nenhum ponto registrado.')}
-              </Text>
-            )}
-            {b.points.map(point => (
-              <Box flexDirection="row" columnGap={1}>
-                <Text color={ACCENT}>◆</Text>
-                <Text>{point}</Text>
-              </Box>
-            ))}
-            <Box marginTop={1}>
-              <Text bold>{t('Termos')}</Text>
-            </Box>
-            {b.terms.length === 0 && (
-              <Text dimColor italic>
-                {t('Nenhum termo registrado.')}
-              </Text>
-            )}
-            {b.terms.map(one => (
-              <Box flexDirection="column">
-                <Text color={ACCENT} bold>
-                  {one.term}
-                </Text>
-                <Text dimColor>{one.meaning}</Text>
-              </Box>
-            ))}
-            <Box marginTop={1} flexDirection="row" justifyContent="space-between">
+            <Box flexDirection="row" justifyContent="space-between">
               <Text bold>{t('Suas anotações')}</Text>
               <Text dimColor>
                 {notes.length === 0 ? '' : t(notes.length === 1 ? '{n} linha' : t('{n} linhas'), { n: notes.length })}
@@ -2499,7 +2483,27 @@ export const register: Register = (on, options) => {
                 </Box>
               </Box>
             ))}
-            {Input !== null && (
+            {Client !== null && (
+              <Box flexDirection="column" width="100%" marginTop={notes.length === 0 ? 0 : breath}>
+                <Client
+                  key="area-nota"
+                  module="./textarea.tsx"
+                  width="100%"
+                  props={{
+                    placeholder:
+                      v.editingNote === undefined
+                        ? t('Clique aqui e escreva uma anotação. Cada linha do texto vira uma linha das anotações.')
+                        : t('Altere a linha {n} e tecle Enter.', { n: v.editingNote + 1 }),
+                    hint: t('Enter grava · Ctrl+Shift+Enter quebra a linha'),
+                    accent: ACCENT,
+                    minRows: 3,
+                    text: v.noteBox?.text ?? '',
+                    seed: v.noteBox?.seed ?? 0,
+                  }}
+                />
+              </Box>
+            )}
+            {Client === null && Input !== null && (
               <Box flexDirection="column" alignItems="stretch" width="100%" marginTop={notes.length === 0 ? 0 : breath}>
                 <Input
                   key="nova-anotacao"
@@ -2565,6 +2569,36 @@ export const register: Register = (on, options) => {
                 )}
               </Box>
             )}
+            <Box marginTop={1}>
+              <Text bold>{t('Pontos importantes')}</Text>
+            </Box>
+            {b.points.length === 0 && (
+              <Text dimColor italic>
+                {t('Nenhum ponto registrado.')}
+              </Text>
+            )}
+            {b.points.map(point => (
+              <Box flexDirection="row" columnGap={1}>
+                <Text color={ACCENT}>◆</Text>
+                <Text>{point}</Text>
+              </Box>
+            ))}
+            <Box marginTop={1}>
+              <Text bold>{t('Termos')}</Text>
+            </Box>
+            {b.terms.length === 0 && (
+              <Text dimColor italic>
+                {t('Nenhum termo registrado.')}
+              </Text>
+            )}
+            {b.terms.map(one => (
+              <Box flexDirection="column">
+                <Text color={ACCENT} bold>
+                  {one.term}
+                </Text>
+                <Text dimColor>{one.meaning}</Text>
+              </Box>
+            ))}
           </Box>,
         )}
 

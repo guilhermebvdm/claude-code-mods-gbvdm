@@ -31,5 +31,6 @@ Commits of this repository are signed `guilhermebvdm` with the GitHub noreply ad
 - Not checked: whether a session already open reloads the panel by itself when `main` changes (on 2026-10-13 it did not within 40 seconds). New sessions load the current `main`.
 - Not checked: the panel opening in a session of someone who installed from the marketplace (version 0.2.0 was shared on 2026-10-14).
 - Not checked on screen (written 2026-10-23): the ports of the session in the band, the top of the panel and the "Sessões" tab; whether a click on `localhost:3000` in the desktop app opens the browser; whether `$.process.run` (the `netstat -an` of the ports) runs in a session of the desktop app.
+- Not checked on screen (written 2026-10-23): the two boxes of several lines in the desktop app (prompts and notes) together: whether the keys go only to the box that was clicked; ✎ putting a line of the notes in the box; the order of the "Notas" section. Not covered by any test: the `ui.fault` hook that turns the boxes into fields of one line (the test kit cannot raise that event).
 - Old copies kept as a way back, unused: `~/.claude/mods/painel-sessao` (0.1.0) and `~/.claude/mods-arquivo/`. Delete only when the author says so.
 - The author's decision pending: remove from his global `CLAUDE.md` the rule of the time line, which the panel's `answerLine` already writes.

@@ -51,10 +51,15 @@ export type Board = {
   /** The sections of the panel the user closed, by id. Not read since 07/10/2026, when `open` replaced it. */
   collapsed?: string[]
   /**
-   * True while the user tries, on the desktop app, the text box of several lines in place of the app's own
-   * field of one line. Off by itself when the app fails to draw the box.
+   * True while the user tried, on the desktop app, the text box of several lines in place of the app's own
+   * field of one line. Not read since 23/10/2026, when the box became the only one wherever the surface draws it.
    */
   wideBox?: boolean
+  /**
+   * True once a text box of several lines failed in this session: from then on the panel of the session draws the
+   * app's fields of one line in place of the boxes, also after a restart.
+   */
+  boxFailed?: boolean
   /** The sections of the panel that are open, by id; absent until the user opens or closes one. */
   open?: string[]
   /** The questions the model left for the user to decide, the full list as the model last sent it. */
@@ -127,6 +132,8 @@ export type View = {
   tab?: 'sessao' | 'sessoes'
   /** The sessions of this machine that run the mod, as last read from the store. */
   sessions?: SessionRow[]
+  /** The text the panel puts in the box of the notes (a line to change, or nothing), taken by the box when `seed` changes. */
+  noteBox?: { seed: number; text: string }
 }
 
 /** One session in the list of sessions: what its own panel last saved. */
